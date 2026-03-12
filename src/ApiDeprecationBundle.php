@@ -1,0 +1,70 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tiime\ApiDeprecationBundle;
+
+use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
+use Tiime\ApiDeprecationBundle\Brownout\BrownoutChecker;
+use Tiime\ApiDeprecationBundle\Brownout\Phase;
+use Tiime\ApiDeprecationBundle\Brownout\Strategy;
+use Tiime\ApiDeprecationBundle\EventListener\DeprecationHeaderListener;
+use Tiime\ApiDeprecationBundle\Header\HeaderBuilder;
+
+use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
+
+final class ApiDeprecationBundle extends AbstractBundle
+{
+    public function configure(DefinitionConfigurator $definition): void
+    {
+        $definition->import('../config/definition.php');
+    }
+
+    public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
+    {
+        if (!$config['enabled']) {
+            return;
+        }
+
+        $namedStrategies = [];
+        foreach ($config['brownout_strategies'] as $name => $strategyConfig) {
+            $phases = [];
+            foreach ($strategyConfig['phases'] as $phaseConfig) {
+                $phases[] = new Phase(
+                    \DateInterval::createFromDateString($phaseConfig['starts_before']),
+                    $phaseConfig['cron'],
+                    $phaseConfig['duration'],
+                );
+            }
+
+            usort($phases, static function (Phase $a, Phase $b): int {
+                $ref = new \DateTimeImmutable();
+
+                return ($ref->add($b->startsBefore) <=> $ref->add($a->startsBefore));
+            });
+
+            $namedStrategies[$name] = new Strategy($phases);
+        }
+
+        $container->services()
+            ->set('api_deprecation.header_builder', HeaderBuilder::class)
+
+            ->set('api_deprecation.brownout_checker', BrownoutChecker::class)
+                ->args([
+                    $namedStrategies,
+                    $builder->has('clock') ? service('clock') : null,
+                ])
+
+            ->set('api_deprecation.listener', DeprecationHeaderListener::class)
+                ->args([
+                    service('api_deprecation.header_builder'),
+                    service('api_deprecation.brownout_checker'),
+                    $config['response_on_sunset'],
+                ])
+                ->tag('kernel.event_subscriber')
+        ;
+    }
+}

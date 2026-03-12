@@ -1,0 +1,148 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tiime\ApiDeprecationBundle\EventListener;
+
+use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+use Symfony\Component\HttpKernel\Event\ControllerEvent;
+use Symfony\Component\HttpKernel\Event\ResponseEvent;
+use Symfony\Component\HttpKernel\Exception\GoneHttpException;
+use Symfony\Component\HttpKernel\KernelEvents;
+use Tiime\ApiDeprecationBundle\Attribute\ApiDeprecated;
+use Tiime\ApiDeprecationBundle\Brownout\BrownoutChecker;
+use Tiime\ApiDeprecationBundle\Header\HeaderBuilder;
+
+final class DeprecationHeaderListener implements EventSubscriberInterface
+{
+    public function __construct(
+        private readonly HeaderBuilder $headerBuilder,
+        private readonly BrownoutChecker $brownoutChecker,
+        private readonly bool $responseOnSunset,
+    ) {
+    }
+
+    public static function getSubscribedEvents(): array
+    {
+        return [
+            KernelEvents::CONTROLLER => 'onKernelController',
+            KernelEvents::RESPONSE => ['onKernelResponse', -10],
+        ];
+    }
+
+    public function onKernelController(ControllerEvent $event): void
+    {
+        if (!$event->isMainRequest()) {
+            return;
+        }
+
+        $attribute = $this->resolveAttribute($event);
+
+        if ($attribute === null) {
+            return;
+        }
+
+        $event->getRequest()->attributes->set('_api_deprecated', $attribute);
+
+        $headers = $this->buildHeaders($attribute);
+        $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+        $sunsetPassed = $attribute->parsedSunset !== null && $now >= $attribute->parsedSunset;
+
+        // After sunset: permanent 410, brownouts no longer relevant
+        if ($this->responseOnSunset && $sunsetPassed) {
+            throw new GoneHttpException(
+                'This endpoint has been removed.',
+                headers: $headers,
+            );
+        }
+
+        // Before sunset: brownouts require both a strategy name and a sunset date
+        if ($attribute->brownout !== null && $attribute->parsedSunset === null) {
+            throw new \LogicException(\sprintf(
+                'Brownout strategy "%s" requires a sunset date on #[ApiDeprecated].',
+                $attribute->brownout,
+            ));
+        }
+
+        if ($attribute->brownout !== null && !$sunsetPassed && $this->brownoutChecker->isInBrownoutWindow($attribute->brownout, $attribute->parsedSunset)) {
+            throw new GoneHttpException(
+                'This endpoint is deprecated and currently unavailable (brownout).',
+                headers: $headers,
+            );
+        }
+    }
+
+    public function onKernelResponse(ResponseEvent $event): void
+    {
+        if (!$event->isMainRequest()) {
+            return;
+        }
+
+        $attribute = $event->getRequest()->attributes->get('_api_deprecated');
+
+        if (!$attribute instanceof ApiDeprecated) {
+            return;
+        }
+
+        $response = $event->getResponse();
+
+        foreach ($this->buildHeaders($attribute) as $name => $value) {
+            if ($name === 'Link' && $response->headers->has('Link')) {
+                $existing = $response->headers->get('Link');
+                $response->headers->set('Link', $existing . ', ' . $value);
+            } else {
+                $response->headers->set($name, $value);
+            }
+        }
+    }
+
+    private function resolveAttribute(ControllerEvent $event): ?ApiDeprecated
+    {
+        $controller = $event->getController();
+
+        if (\is_array($controller)) {
+            [$object, $method] = $controller;
+            $reflection = new \ReflectionMethod($object, $method);
+            $classReflection = new \ReflectionClass($object);
+        } elseif (\is_object($controller) && method_exists($controller, '__invoke')) {
+            $reflection = new \ReflectionMethod($controller, '__invoke');
+            $classReflection = new \ReflectionClass($controller);
+        } else {
+            return null;
+        }
+
+        $methodAttributes = $reflection->getAttributes(ApiDeprecated::class);
+        if ($methodAttributes !== []) {
+            return $methodAttributes[0]->newInstance();
+        }
+
+        $classAttributes = $classReflection->getAttributes(ApiDeprecated::class);
+        if ($classAttributes !== []) {
+            return $classAttributes[0]->newInstance();
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function buildHeaders(ApiDeprecated $attribute): array
+    {
+        $headers = [];
+
+        if ($attribute->parsedSince !== null) {
+            $headers['Deprecation'] = $this->headerBuilder->buildDeprecationHeader($attribute->parsedSince);
+        }
+
+        if ($attribute->parsedSunset !== null) {
+            $headers['Sunset'] = $this->headerBuilder->buildSunsetHeader($attribute->parsedSunset);
+        }
+
+        if ($attribute->link !== null) {
+            $headers['Link'] = $this->headerBuilder->buildLinkHeader($attribute->link);
+        }
+
+        return $headers;
+    }
+}

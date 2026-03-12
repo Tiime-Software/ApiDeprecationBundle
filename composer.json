@@ -1,0 +1,35 @@
+{
+    "name": "tiime/api-deprecation-bundle",
+    "description": "Symfony bundle for managing API endpoint deprecation with Deprecation, Sunset and Link HTTP headers, including brownout support",
+    "type": "symfony-bundle",
+    "license": "MIT",
+    "keywords": ["symfony", "api", "deprecation", "sunset", "brownout", "http-headers"],
+    "require": {
+        "php": ">=8.2",
+        "dragonmantank/cron-expression": "^3.3",
+        "symfony/config": "^6.4|^7.0",
+        "symfony/dependency-injection": "^6.4|^7.0",
+        "symfony/http-kernel": "^6.4|^7.0"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^10.0|^11.0",
+        "symfony/clock": "^6.4|^7.0",
+        "symfony/framework-bundle": "^6.4|^7.0"
+    },
+    "suggest": {
+        "symfony/clock": "For testable clock injection (PSR-20)"
+    },
+    "autoload": {
+        "psr-4": {
+            "Tiime\\ApiDeprecationBundle\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Tiime\\ApiDeprecationBundle\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    }
+}
