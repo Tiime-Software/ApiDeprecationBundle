@@ -23,6 +23,9 @@ final class ApiDeprecationBundle extends AbstractBundle
         $definition->import('../config/definition.php');
     }
 
+    /**
+     * @param array{enabled: bool, brownout_strategies: array<string, array{phases: list<array{starts_before: string, cron: string, duration: int}>}>, response_on_sunset: bool} $config
+     */
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
     {
         if (!$config['enabled']) {
@@ -33,8 +36,13 @@ final class ApiDeprecationBundle extends AbstractBundle
         foreach ($config['brownout_strategies'] as $name => $strategyConfig) {
             $phases = [];
             foreach ($strategyConfig['phases'] as $phaseConfig) {
+                $interval = \DateInterval::createFromDateString($phaseConfig['starts_before']);
+                if ($interval === false) {
+                    throw new \InvalidArgumentException(\sprintf('Invalid date interval string: "%s".', $phaseConfig['starts_before']));
+                }
+
                 $phases[] = new Phase(
-                    \DateInterval::createFromDateString($phaseConfig['starts_before']),
+                    $interval,
                     $phaseConfig['cron'],
                     $phaseConfig['duration'],
                 );
