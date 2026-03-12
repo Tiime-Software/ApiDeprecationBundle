@@ -64,7 +64,7 @@ final class DeprecationHeaderListener implements EventSubscriberInterface
             ));
         }
 
-        if ($attribute->brownout !== null && !$sunsetPassed && $this->brownoutChecker->isInBrownoutWindow($attribute->brownout, $attribute->parsedSunset)) {
+        if ($attribute->brownout !== null && $attribute->parsedSunset !== null && !$sunsetPassed && $this->brownoutChecker->isInBrownoutWindow($attribute->brownout, $attribute->parsedSunset)) {
             throw new GoneHttpException(
                 'This endpoint is deprecated and currently unavailable (brownout).',
                 headers: $headers,
@@ -100,10 +100,9 @@ final class DeprecationHeaderListener implements EventSubscriberInterface
     {
         $controller = $event->getController();
 
-        if (\is_array($controller)) {
-            [$object, $method] = $controller;
-            $reflection = new \ReflectionMethod($object, $method);
-            $classReflection = new \ReflectionClass($object);
+        if (\is_array($controller) && isset($controller[0], $controller[1]) && \is_object($controller[0]) && \is_string($controller[1])) {
+            $reflection = new \ReflectionMethod($controller[0], $controller[1]);
+            $classReflection = new \ReflectionClass($controller[0]);
         } elseif (\is_object($controller) && method_exists($controller, '__invoke')) {
             $reflection = new \ReflectionMethod($controller, '__invoke');
             $classReflection = new \ReflectionClass($controller);
