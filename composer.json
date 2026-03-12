@@ -12,6 +12,7 @@
         "symfony/http-kernel": "^6.4|^7.0"
     },
     "require-dev": {
+        "innmind/black-box": "^6.10",
         "phpstan/phpstan": "^2.1",
         "phpstan/phpstan-symfony": "^2.0",
         "phpunit/phpunit": "^10.0|^11.0",

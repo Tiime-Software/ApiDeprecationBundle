@@ -12,6 +12,10 @@
         </testsuite>
     </testsuites>
 
+    <extensions>
+        <bootstrap class="Innmind\BlackBox\PHPUnit\Extension"/>
+    </extensions>
+
     <source>
         <include>
             <directory>src</directory>
