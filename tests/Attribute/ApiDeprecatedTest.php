@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace Tiime\ApiDeprecationBundle\Tests\Attribute;
 
+use Innmind\BlackBox\PHPUnit\BlackBox;
+use Innmind\BlackBox\Set;
 use PHPUnit\Framework\TestCase;
 use Tiime\ApiDeprecationBundle\Attribute\ApiDeprecated;
 
 final class ApiDeprecatedTest extends TestCase
 {
+    use BlackBox;
+
     public function testDefaults(): void
     {
         $attr = new ApiDeprecated();
@@ -47,5 +51,20 @@ final class ApiDeprecatedTest extends TestCase
         $this->expectException(\DateMalformedStringException::class);
 
         new ApiDeprecated(since: 'not-a-date');
+    }
+
+    public function testDateRoundtrip(): void
+    {
+        $this
+            ->forAll(Set::integers()->between(0, 2_147_483_647))
+            ->then(function (int $timestamp): void {
+                $date = (new \DateTimeImmutable())->setTimestamp($timestamp);
+                $isoDate = $date->format('Y-m-d');
+
+                $attr = new ApiDeprecated(since: $isoDate);
+
+                $this->assertInstanceOf(\DateTimeImmutable::class, $attr->parsedSince);
+                $this->assertSame($isoDate, $attr->parsedSince->format('Y-m-d'));
+            });
     }
 }

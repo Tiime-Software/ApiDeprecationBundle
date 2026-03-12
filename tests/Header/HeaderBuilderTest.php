@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace Tiime\ApiDeprecationBundle\Tests\Header;
 
+use Innmind\BlackBox\PHPUnit\BlackBox;
+use Innmind\BlackBox\Set;
 use PHPUnit\Framework\TestCase;
 use Tiime\ApiDeprecationBundle\Header\HeaderBuilder;
 
 final class HeaderBuilderTest extends TestCase
 {
+    use BlackBox;
+
     private HeaderBuilder $builder;
 
     protected function setUp(): void
@@ -43,5 +47,64 @@ final class HeaderBuilderTest extends TestCase
             '<https://docs.example.com/api/v1/users-deprecation>; rel="deprecation"; type="text/html"',
             $this->builder->buildLinkHeader('https://docs.example.com/api/v1/users-deprecation'),
         );
+    }
+
+    public function testDeprecationHeaderAlwaysMatchesRfcFormat(): void
+    {
+        $this
+            ->forAll(Set::integers()->between(0, 2_147_483_647))
+            ->then(function (int $timestamp): void {
+                $date = (new \DateTimeImmutable())->setTimestamp($timestamp);
+                $header = $this->builder->buildDeprecationHeader($date);
+
+                $this->assertMatchesRegularExpression('/^@\d+$/', $header);
+                $this->assertSame('@' . $timestamp, $header);
+            });
+    }
+
+    public function testSunsetHeaderAlwaysUtcRfc7231(): void
+    {
+        $timezones = [
+            'UTC', 'Europe/Paris', 'America/New_York', 'Asia/Tokyo',
+            'Australia/Sydney', 'Pacific/Auckland', 'America/Los_Angeles',
+            'Europe/London', 'Asia/Kolkata', 'Africa/Cairo',
+        ];
+
+        $this
+            ->forAll(
+                Set::integers()->between(0, 2_147_483_647),
+                Set::of(...$timezones),
+            )
+            ->then(function (int $timestamp, string $timezone): void {
+                $date = (new \DateTimeImmutable())
+                    ->setTimestamp($timestamp)
+                    ->setTimezone(new \DateTimeZone($timezone));
+
+                $header = $this->builder->buildSunsetHeader($date);
+
+                $this->assertStringEndsWith('GMT', $header);
+
+                $parsed = \DateTimeImmutable::createFromFormat(
+                    'D, d M Y H:i:s \G\M\T',
+                    $header,
+                    new \DateTimeZone('UTC'),
+                );
+                $this->assertInstanceOf(\DateTimeImmutable::class, $parsed);
+
+                // Roundtrip: parsed header timestamp matches input timestamp
+                $this->assertSame($timestamp, $parsed->getTimestamp());
+            });
+    }
+
+    public function testLinkHeaderPreservesUrl(): void
+    {
+        $this
+            ->forAll(Set::strings()->atLeast(1))
+            ->then(function (string $url): void {
+                $header = $this->builder->buildLinkHeader($url);
+
+                $this->assertStringContainsString('; rel="deprecation"; type="text/html"', $header);
+                $this->assertStringStartsWith('<' . $url . '>', $header);
+            });
     }
 }
