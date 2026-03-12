@@ -5,7 +5,7 @@
     "license": "MIT",
     "keywords": ["symfony", "api", "deprecation", "sunset", "brownout", "http-headers"],
     "require": {
-        "php": ">=8.2",
+        "php": ">=8.3",
         "dragonmantank/cron-expression": "^3.3",
         "symfony/config": "^6.4|^7.0",
         "symfony/dependency-injection": "^6.4|^7.0",
