@@ -22,9 +22,7 @@
         "symfony/framework-bundle": "^6.4|^7.0|^8.0"
     },
     "suggest": {
-        "nelmio/api-doc-bundle": "For automatic OpenAPI documentation of deprecated endpoints",
-        "symfony/clock": "For testable clock injection (PSR-20)",
-        "zircote/swagger-php": "Required by nelmio/api-doc-bundle for OpenAPI annotations"
+        "nelmio/api-doc-bundle": "For automatic OpenAPI documentation of deprecated endpoints"
     },
     "autoload": {
         "psr-4": {
