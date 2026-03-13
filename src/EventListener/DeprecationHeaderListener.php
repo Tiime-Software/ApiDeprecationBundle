@@ -10,6 +10,7 @@ use Symfony\Component\HttpKernel\Event\ResponseEvent;
 use Symfony\Component\HttpKernel\Exception\GoneHttpException;
 use Symfony\Component\HttpKernel\KernelEvents;
 use Tiime\ApiDeprecationBundle\Attribute\ApiDeprecated;
+use Tiime\ApiDeprecationBundle\Attribute\ApiDeprecatedResolver;
 use Tiime\ApiDeprecationBundle\Brownout\BrownoutChecker;
 use Tiime\ApiDeprecationBundle\Header\HeaderBuilder;
 
@@ -102,25 +103,13 @@ final class DeprecationHeaderListener implements EventSubscriberInterface
 
         if (\is_array($controller) && isset($controller[0], $controller[1]) && \is_object($controller[0]) && \is_string($controller[1])) {
             $reflection = new \ReflectionMethod($controller[0], $controller[1]);
-            $classReflection = new \ReflectionClass($controller[0]);
         } elseif (\is_object($controller) && method_exists($controller, '__invoke')) {
             $reflection = new \ReflectionMethod($controller, '__invoke');
-            $classReflection = new \ReflectionClass($controller);
         } else {
             return null;
         }
 
-        $methodAttributes = $reflection->getAttributes(ApiDeprecated::class);
-        if ($methodAttributes !== []) {
-            return $methodAttributes[0]->newInstance();
-        }
-
-        $classAttributes = $classReflection->getAttributes(ApiDeprecated::class);
-        if ($classAttributes !== []) {
-            return $classAttributes[0]->newInstance();
-        }
-
-        return null;
+        return ApiDeprecatedResolver::resolve($reflection);
     }
 
     /**

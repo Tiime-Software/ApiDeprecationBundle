@@ -8,6 +8,7 @@ use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
+use Tiime\ApiDeprecationBundle\Bridge\NelmioApiDoc\DeprecationRouteDescriber;
 use Tiime\ApiDeprecationBundle\Brownout\BrownoutChecker;
 use Tiime\ApiDeprecationBundle\Brownout\Phase;
 use Tiime\ApiDeprecationBundle\Brownout\Strategy;
@@ -74,5 +75,12 @@ final class ApiDeprecationBundle extends AbstractBundle
                 ])
                 ->tag('kernel.event_subscriber')
         ;
+
+        if (class_exists(\Nelmio\ApiDocBundle\NelmioApiDocBundle::class)) {
+            $container->services()
+                ->set('api_deprecation.route_describer', DeprecationRouteDescriber::class)
+                    ->tag('nelmio_api_doc.route_describer')
+            ;
+        }
     }
 }

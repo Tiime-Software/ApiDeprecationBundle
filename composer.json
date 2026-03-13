@@ -14,6 +14,7 @@
     "require-dev": {
         "infection/infection": "*",
         "innmind/black-box": "^6.10",
+        "nelmio/api-doc-bundle": "^5.9",
         "phpstan/phpstan": "^2.1",
         "phpstan/phpstan-symfony": "^2.0",
         "phpunit/phpunit": "^10.0|^11.0",
@@ -21,7 +22,7 @@
         "symfony/framework-bundle": "^6.4|^7.0|^8.0"
     },
     "suggest": {
-        "symfony/clock": "For testable clock injection (PSR-20)"
+        "nelmio/api-doc-bundle": "For automatic OpenAPI documentation of deprecated endpoints"
     },
     "autoload": {
         "psr-4": {
