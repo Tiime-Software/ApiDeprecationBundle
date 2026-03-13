@@ -9,6 +9,7 @@ use Symfony\Component\HttpKernel\Event\ControllerEvent;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
 use Symfony\Component\HttpKernel\Exception\GoneHttpException;
 use Symfony\Component\HttpKernel\KernelEvents;
+use Psr\Log\LoggerInterface;
 use Tiime\ApiDeprecationBundle\Attribute\ApiDeprecated;
 use Tiime\ApiDeprecationBundle\Attribute\ApiDeprecatedResolver;
 use Tiime\ApiDeprecationBundle\Brownout\BrownoutChecker;
@@ -20,6 +21,7 @@ final class DeprecationHeaderListener implements EventSubscriberInterface
         private readonly HeaderBuilder $headerBuilder,
         private readonly BrownoutChecker $brownoutChecker,
         private readonly bool $responseOnSunset,
+        private readonly ?LoggerInterface $logger = null,
     ) {
     }
 
@@ -45,12 +47,16 @@ final class DeprecationHeaderListener implements EventSubscriberInterface
 
         $event->getRequest()->attributes->set('_api_deprecated', $attribute);
 
+        $this->logger?->info('Deprecated API endpoint called.', ['since' => $attribute->since, 'sunset' => $attribute->sunset]);
+
         $headers = $this->buildHeaders($attribute);
         $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
         $sunsetPassed = $attribute->parsedSunset !== null && $now >= $attribute->parsedSunset;
 
         // After sunset: permanent 410, brownouts no longer relevant
         if ($this->responseOnSunset && $sunsetPassed) {
+            $this->logger?->notice('Sunset endpoint called, returning 410 Gone.', ['sunset' => $attribute->sunset]);
+
             throw new GoneHttpException(
                 'This endpoint has been removed.',
                 headers: $headers,
@@ -66,6 +72,8 @@ final class DeprecationHeaderListener implements EventSubscriberInterface
         }
 
         if ($attribute->brownout !== null && $attribute->parsedSunset !== null && !$sunsetPassed && $this->brownoutChecker->isInBrownoutWindow($attribute->brownout, $attribute->parsedSunset)) {
+            $this->logger?->warning('Brownout active, returning 410 Gone.', ['brownout' => $attribute->brownout, 'sunset' => $attribute->sunset]);
+
             throw new GoneHttpException(
                 'This endpoint is deprecated and currently unavailable (brownout).',
                 headers: $headers,
