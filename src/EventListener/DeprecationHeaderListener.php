@@ -5,15 +5,19 @@ declare(strict_types=1);
 namespace Tiime\ApiDeprecationBundle\EventListener;
 
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\ControllerEvent;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
 use Symfony\Component\HttpKernel\Exception\GoneHttpException;
 use Symfony\Component\HttpKernel\KernelEvents;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Tiime\ApiDeprecationBundle\Attribute\ApiDeprecated;
 use Tiime\ApiDeprecationBundle\Attribute\ApiDeprecatedResolver;
 use Tiime\ApiDeprecationBundle\Brownout\BrownoutChecker;
+use Tiime\ApiDeprecationBundle\Event\ApiBrownoutEvent;
+use Tiime\ApiDeprecationBundle\Event\ApiSunsetEvent;
 use Tiime\ApiDeprecationBundle\Header\HeaderBuilder;
 
 final class DeprecationHeaderListener implements EventSubscriberInterface
@@ -24,6 +28,7 @@ final class DeprecationHeaderListener implements EventSubscriberInterface
         private readonly bool $responseOnSunset,
         private readonly ?LoggerInterface $logger = null,
         private readonly ?ClockInterface $clock = null,
+        private readonly ?EventDispatcherInterface $eventDispatcher = null,
     ) {
     }
 
@@ -59,6 +64,14 @@ final class DeprecationHeaderListener implements EventSubscriberInterface
         if ($this->responseOnSunset && $sunsetPassed) {
             $this->logger?->notice('Sunset endpoint called, returning 410 Gone.', ['sunset' => $attribute->sunset]);
 
+            $customResponse = $this->dispatchSunsetEvent($attribute, $headers);
+
+            if ($customResponse !== null) {
+                $event->setController(static fn () => $customResponse);
+
+                return;
+            }
+
             throw new GoneHttpException(
                 'This endpoint has been removed.',
                 headers: $headers,
@@ -81,6 +94,14 @@ final class DeprecationHeaderListener implements EventSubscriberInterface
                 $headers['Retry-After'] = (string) max(0, $retryAfter);
 
                 $this->logger?->warning('Brownout active, returning 410 Gone.', ['brownout' => $attribute->brownout, 'sunset' => $attribute->sunset]);
+
+                $customResponse = $this->dispatchBrownoutEvent($attribute, $headers);
+
+                if ($customResponse !== null) {
+                    $event->setController(static fn () => $customResponse);
+
+                    return;
+                }
 
                 throw new GoneHttpException(
                     'This endpoint is deprecated and currently unavailable (brownout).',
@@ -112,6 +133,36 @@ final class DeprecationHeaderListener implements EventSubscriberInterface
                 $response->headers->set($name, $value);
             }
         }
+    }
+
+    /**
+     * @param array<string, string> $headers
+     */
+    private function dispatchSunsetEvent(ApiDeprecated $attribute, array $headers): ?Response
+    {
+        if ($this->eventDispatcher === null) {
+            return null;
+        }
+
+        $sunsetEvent = new ApiSunsetEvent($attribute, $headers);
+        $this->eventDispatcher->dispatch($sunsetEvent);
+
+        return $sunsetEvent->getResponse();
+    }
+
+    /**
+     * @param array<string, string> $headers
+     */
+    private function dispatchBrownoutEvent(ApiDeprecated $attribute, array $headers): ?Response
+    {
+        if ($this->eventDispatcher === null) {
+            return null;
+        }
+
+        $brownoutEvent = new ApiBrownoutEvent($attribute, $headers);
+        $this->eventDispatcher->dispatch($brownoutEvent);
+
+        return $brownoutEvent->getResponse();
     }
 
     private function resolveAttribute(ControllerEvent $event): ?ApiDeprecated

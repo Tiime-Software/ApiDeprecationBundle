@@ -15,7 +15,10 @@ use Symfony\Component\HttpKernel\Exception\GoneHttpException;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\HttpKernel\KernelEvents;
 use Tiime\ApiDeprecationBundle\Attribute\ApiDeprecated;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Tiime\ApiDeprecationBundle\Brownout\BrownoutChecker;
+use Tiime\ApiDeprecationBundle\Event\ApiBrownoutEvent;
+use Tiime\ApiDeprecationBundle\Event\ApiSunsetEvent;
 use Tiime\ApiDeprecationBundle\EventListener\DeprecationHeaderListener;
 use Tiime\ApiDeprecationBundle\Header\HeaderBuilder;
 
@@ -479,6 +482,119 @@ final class DeprecationHeaderListenerTest extends TestCase
             self::assertArrayHasKey('Retry-After', $headers);
             self::assertSame('0', $headers['Retry-After']);
         }
+    }
+
+    public function testSunsetEventDispatchedWithCustomResponse(): void
+    {
+        $checker = $this->createBrownoutChecker(false);
+        $customResponse = new Response('{"error": "gone"}', Response::HTTP_GONE, ['Content-Type' => 'application/json']);
+
+        $dispatcher = $this->createMock(EventDispatcherInterface::class);
+        $dispatcher->expects(self::once())
+            ->method('dispatch')
+            ->with(self::isInstanceOf(ApiSunsetEvent::class))
+            ->willReturnCallback(function (ApiSunsetEvent $event) use ($customResponse) {
+                $event->setResponse($customResponse);
+
+                return $event;
+            });
+
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, true, $dispatcher);
+
+        $controller = new #[ApiDeprecated(sunset: '2020-01-01')] class {
+            public function __invoke(): void {}
+        };
+
+        $request = new Request();
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $event = new ControllerEvent($kernel, $controller, $request, HttpKernelInterface::MAIN_REQUEST);
+
+        $listener->onKernelController($event);
+
+        // Controller should have been replaced
+        $result = ($event->getController())();
+        self::assertSame($customResponse, $result);
+    }
+
+    public function testSunsetEventFallsBackToExceptionWhenNoResponseSet(): void
+    {
+        $checker = $this->createBrownoutChecker(false);
+
+        $dispatcher = $this->createMock(EventDispatcherInterface::class);
+        $dispatcher->expects(self::once())
+            ->method('dispatch')
+            ->with(self::isInstanceOf(ApiSunsetEvent::class));
+
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, true, $dispatcher);
+
+        $controller = new #[ApiDeprecated(sunset: '2020-01-01')] class {
+            public function __invoke(): void {}
+        };
+
+        $request = new Request();
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $event = new ControllerEvent($kernel, $controller, $request, HttpKernelInterface::MAIN_REQUEST);
+
+        $this->expectException(GoneHttpException::class);
+        $this->expectExceptionMessage('removed');
+
+        $listener->onKernelController($event);
+    }
+
+    public function testBrownoutEventDispatchedWithCustomResponse(): void
+    {
+        $checker = $this->createBrownoutChecker(true);
+        $customResponse = new Response('{"error": "brownout"}', Response::HTTP_GONE, ['Content-Type' => 'application/json']);
+
+        $dispatcher = $this->createMock(EventDispatcherInterface::class);
+        $dispatcher->expects(self::once())
+            ->method('dispatch')
+            ->with(self::isInstanceOf(ApiBrownoutEvent::class))
+            ->willReturnCallback(function (ApiBrownoutEvent $event) use ($customResponse) {
+                $event->setResponse($customResponse);
+
+                return $event;
+            });
+
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false, $dispatcher);
+
+        $controller = new #[ApiDeprecated(since: '2024-06-01', sunset: '2030-01-01', brownout: 'progressive')] class {
+            public function __invoke(): void {}
+        };
+
+        $request = new Request();
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $event = new ControllerEvent($kernel, $controller, $request, HttpKernelInterface::MAIN_REQUEST);
+
+        $listener->onKernelController($event);
+
+        $result = ($event->getController())();
+        self::assertSame($customResponse, $result);
+    }
+
+    public function testBrownoutEventFallsBackToExceptionWhenNoResponseSet(): void
+    {
+        $checker = $this->createBrownoutChecker(true);
+
+        $dispatcher = $this->createMock(EventDispatcherInterface::class);
+        $dispatcher->expects(self::once())
+            ->method('dispatch')
+            ->with(self::isInstanceOf(ApiBrownoutEvent::class));
+
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false, $dispatcher);
+
+        $controller = new #[ApiDeprecated(since: '2024-06-01', sunset: '2030-01-01', brownout: 'progressive')] class {
+            public function __invoke(): void {}
+        };
+
+        $request = new Request();
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $event = new ControllerEvent($kernel, $controller, $request, HttpKernelInterface::MAIN_REQUEST);
+
+        $this->expectException(GoneHttpException::class);
+        $this->expectExceptionMessage('brownout');
+
+        $listener->onKernelController($event);
     }
 
     private function createBrownoutChecker(bool $inWindow): BrownoutChecker&\PHPUnit\Framework\MockObject\MockObject
