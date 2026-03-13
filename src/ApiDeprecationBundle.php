@@ -74,6 +74,7 @@ final class ApiDeprecationBundle extends AbstractBundle
                     $config['response_on_sunset'],
                     $builder->has('logger') ? service('logger') : null,
                     $builder->has('clock') ? service('clock') : null,
+                    service('event_dispatcher')->nullOnInvalid(),
                 ])
                 ->tag('kernel.event_subscriber')
         ;

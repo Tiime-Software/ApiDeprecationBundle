@@ -162,6 +162,47 @@ Outside the window, the endpoint works normally with deprecation headers.
 
 If `response_on_sunset` is enabled (default), the endpoint permanently returns `410 Gone` once the sunset date has passed.
 
+## Customizing the error response
+
+Two Symfony events are dispatched before the default `410 Gone` response is returned:
+
+- `ApiSunsetEvent` — dispatched when the sunset date has passed
+- `ApiBrownoutEvent` — dispatched during a brownout window
+
+An event listener can call `$event->setResponse()` to replace the default 410 with a custom response. Both events expose the `ApiDeprecated` attribute and the deprecation headers that will be added to the response.
+
+### Example: returning a Problem Details response (RFC 9457)
+
+```php
+use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+use Symfony\Component\HttpFoundation\JsonResponse;
+use Tiime\ApiDeprecationBundle\Event\ApiBrownoutEvent;
+use Tiime\ApiDeprecationBundle\Event\ApiSunsetEvent;
+
+#[AsEventListener]
+final class DeprecationProblemDetailsListener
+{
+    public function __invoke(ApiSunsetEvent|ApiBrownoutEvent $event): void
+    {
+        $response = new JsonResponse([
+            'type' => 'https://docs.example.com/errors/gone',
+            'title' => 'Gone',
+            'status' => 410,
+            'detail' => sprintf(
+                'This endpoint was deprecated on %s and is no longer available.',
+                $event->attribute->since,
+            ),
+        ], 410, ['Content-Type' => 'application/problem+json']);
+
+        $event->setResponse($response);
+    }
+}
+```
+
+The `$event->headers` array contains the computed deprecation headers (`Deprecation`, `Sunset`, `Link`, `Retry-After`) — they are automatically added to whatever response is returned.
+
+If no listener sets a response, the default `410 Gone` with a plain-text body is returned (backward compatible).
+
 ## Attribute parameters
 
 | Parameter | Type | Default | Description |
