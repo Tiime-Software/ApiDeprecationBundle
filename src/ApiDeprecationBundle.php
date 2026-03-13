@@ -10,6 +10,7 @@ use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigura
 use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
 use Tiime\ApiDeprecationBundle\Bridge\NelmioApiDoc\DeprecationRouteDescriber;
 use Tiime\ApiDeprecationBundle\Brownout\BrownoutChecker;
+use Tiime\ApiDeprecationBundle\Brownout\PercentagePhase;
 use Tiime\ApiDeprecationBundle\Brownout\Phase;
 use Tiime\ApiDeprecationBundle\Brownout\Strategy;
 use Tiime\ApiDeprecationBundle\EventListener\DeprecationHeaderListener;
@@ -25,7 +26,7 @@ final class ApiDeprecationBundle extends AbstractBundle
     }
 
     /**
-     * @param array{enabled: bool, brownout_strategies: array<string, array{phases: list<array{starts_before: string, cron: string, duration: int}>}>, response_on_sunset: bool} $config
+     * @param array{enabled: bool, brownout_strategies: array<string, array{phases: list<array{starts_before: string, type: string, cron: ?string, duration: ?int, reject_percentage: ?int}>}>, response_on_sunset: bool} $config
      */
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
     {
@@ -42,14 +43,26 @@ final class ApiDeprecationBundle extends AbstractBundle
                     throw new \InvalidArgumentException(\sprintf('Invalid date interval string: "%s".', $phaseConfig['starts_before']));
                 }
 
-                $phases[] = new Phase(
-                    $interval,
-                    $phaseConfig['cron'],
-                    $phaseConfig['duration'],
-                );
+                if ($phaseConfig['type'] === 'percentage') {
+                    \assert(\is_int($phaseConfig['reject_percentage']));
+
+                    $phases[] = new PercentagePhase(
+                        $interval,
+                        $phaseConfig['reject_percentage'],
+                    );
+                } else {
+                    \assert(\is_string($phaseConfig['cron']));
+                    \assert(\is_int($phaseConfig['duration']));
+
+                    $phases[] = new Phase(
+                        $interval,
+                        $phaseConfig['cron'],
+                        $phaseConfig['duration'],
+                    );
+                }
             }
 
-            usort($phases, static function (Phase $a, Phase $b): int {
+            usort($phases, static function (Phase|PercentagePhase $a, Phase|PercentagePhase $b): int {
                 $ref = new \DateTimeImmutable();
 
                 return ($ref->add($b->startsBefore) <=> $ref->add($a->startsBefore));

@@ -9,6 +9,7 @@ use Innmind\BlackBox\Set;
 use PHPUnit\Framework\TestCase;
 use Psr\Clock\ClockInterface;
 use Tiime\ApiDeprecationBundle\Brownout\BrownoutChecker;
+use Tiime\ApiDeprecationBundle\Brownout\PercentagePhase;
 use Tiime\ApiDeprecationBundle\Brownout\Phase;
 use Tiime\ApiDeprecationBundle\Brownout\Strategy;
 
@@ -209,6 +210,147 @@ final class BrownoutCheckerTest extends TestCase
             });
     }
 
+    public function testPercentagePhaseRejectsWhenRandomBelowThreshold(): void
+    {
+        $strategy = new Strategy([
+            new PercentagePhase(\DateInterval::createFromDateString('30 days'), 50),
+        ]);
+        // fixedRandom=25 <= 50 -> should reject
+        $checker = $this->createDeterministicChecker(['test' => $strategy], '2024-12-10 10:00:00', 25);
+
+        self::assertTrue($checker->isInBrownoutWindow('test', $this->sunsetDate()));
+    }
+
+    public function testPercentagePhaseAllowsWhenRandomAboveThreshold(): void
+    {
+        $strategy = new Strategy([
+            new PercentagePhase(\DateInterval::createFromDateString('30 days'), 50),
+        ]);
+        // fixedRandom=75 > 50 -> should allow
+        $checker = $this->createDeterministicChecker(['test' => $strategy], '2024-12-10 10:00:00', 75);
+
+        self::assertFalse($checker->isInBrownoutWindow('test', $this->sunsetDate()));
+    }
+
+    public function testPercentagePhaseAtExactThreshold(): void
+    {
+        $strategy = new Strategy([
+            new PercentagePhase(\DateInterval::createFromDateString('30 days'), 50),
+        ]);
+        // fixedRandom=50 <= 50 -> should reject
+        $checker = $this->createDeterministicChecker(['test' => $strategy], '2024-12-10 10:00:00', 50);
+
+        self::assertTrue($checker->isInBrownoutWindow('test', $this->sunsetDate()));
+    }
+
+    public function testPercentagePhaseNotActiveBeforeStartsBefore(): void
+    {
+        $strategy = new Strategy([
+            new PercentagePhase(\DateInterval::createFromDateString('30 days'), 100),
+        ]);
+        // Too early: more than 30 days before sunset
+        $checker = $this->createDeterministicChecker(['test' => $strategy], '2024-10-01 10:00:00', 1);
+
+        self::assertFalse($checker->isInBrownoutWindow('test', $this->sunsetDate()));
+    }
+
+    public function testPercentagePhaseFullReject(): void
+    {
+        $strategy = new Strategy([
+            new PercentagePhase(\DateInterval::createFromDateString('30 days'), 100),
+        ]);
+        // 100% reject rate with any random value should always return true
+        $checker = $this->createDeterministicChecker(['test' => $strategy], '2024-12-10 10:00:00', 100);
+
+        self::assertTrue($checker->isInBrownoutWindow('test', $this->sunsetDate()));
+    }
+
+    public function testPercentagePhaseMinimalRejectAllows(): void
+    {
+        $strategy = new Strategy([
+            new PercentagePhase(\DateInterval::createFromDateString('30 days'), 1),
+        ]);
+        // 1% reject rate, random=2 > 1 -> should allow
+        $checker = $this->createDeterministicChecker(['test' => $strategy], '2024-12-10 10:00:00', 2);
+
+        self::assertFalse($checker->isInBrownoutWindow('test', $this->sunsetDate()));
+    }
+
+    public function testPercentagePhaseMinimalRejectRejects(): void
+    {
+        $strategy = new Strategy([
+            new PercentagePhase(\DateInterval::createFromDateString('30 days'), 1),
+        ]);
+        // 1% reject rate, random=1 <= 1 -> should reject
+        $checker = $this->createDeterministicChecker(['test' => $strategy], '2024-12-10 10:00:00', 1);
+
+        self::assertTrue($checker->isInBrownoutWindow('test', $this->sunsetDate()));
+    }
+
+    public function testMixedCronAndPercentagePhases(): void
+    {
+        // Strategy with cron phase at 30 days, percentage phase at 7 days
+        $strategy = new Strategy([
+            new Phase(\DateInterval::createFromDateString('30 days'), '0 10 * * 1', 15),
+            new PercentagePhase(\DateInterval::createFromDateString('7 days'), 50),
+        ]);
+
+        // 7 days before sunset -> percentage phase is active, random=25 <= 50 -> reject
+        $checker = $this->createDeterministicChecker(['test' => $strategy], '2024-12-26 15:00:00', 25);
+
+        self::assertTrue($checker->isInBrownoutWindow('test', $this->sunsetDate()));
+    }
+
+    public function testMixedPhasesUseCronWhenPercentageNotYetActive(): void
+    {
+        // Strategy with cron phase at 30 days, percentage phase at 7 days
+        $strategy = new Strategy([
+            new Phase(\DateInterval::createFromDateString('30 days'), '0 * * * *', 15),
+            new PercentagePhase(\DateInterval::createFromDateString('7 days'), 50),
+        ]);
+
+        // 20 days before sunset -> only cron phase is active
+        // Clock: 2024-12-12 10:05 -> inside cron window [10:00, 10:15)
+        $checker = $this->createChecker(['test' => $strategy], '2024-12-12 10:05:00');
+
+        self::assertTrue($checker->isInBrownoutWindow('test', $this->sunsetDate()));
+    }
+
+    public function testPercentagePhaseRejectRateBoundaries(): void
+    {
+        $this
+            ->forAll(
+                Set::integers()->between(1, 100),
+            )
+            ->then(function (int $percentage): void {
+                $strategy = new Strategy([
+                    new PercentagePhase(\DateInterval::createFromDateString('30 days'), $percentage),
+                ]);
+
+                // When random = percentage, should reject (<=)
+                $checker = $this->createDeterministicChecker(['test' => $strategy], '2024-12-10 10:00:00', $percentage);
+                $this->assertTrue($checker->isInBrownoutWindow('test', $this->sunsetDate()));
+
+                // When random = percentage + 1 (if <= 100), should allow (>)
+                if ($percentage < 100) {
+                    $checker = $this->createDeterministicChecker(['test' => $strategy], '2024-12-10 10:00:00', $percentage + 1);
+                    $this->assertFalse($checker->isInBrownoutWindow('test', $this->sunsetDate()));
+                }
+            });
+    }
+
+    public function testPercentagePhaseActivationAtExactBoundary(): void
+    {
+        // Sunset = 2025-01-01, phase startsBefore = 30 days -> activation = 2024-12-02 00:00:00
+        // Set clock to exactly 2024-12-02 00:00:00 (the activation moment)
+        $strategy = new Strategy([
+            new PercentagePhase(\DateInterval::createFromDateString('30 days'), 100),
+        ]);
+        $checker = $this->createDeterministicChecker(['test' => $strategy], '2024-12-02 00:00:00', 1);
+
+        self::assertTrue($checker->isInBrownoutWindow('test', $this->sunsetDate()));
+    }
+
     private function createProgressiveStrategy(): Strategy
     {
         return new Strategy([
@@ -229,6 +371,33 @@ final class BrownoutCheckerTest extends TestCase
     private function createChecker(array $strategies, string $datetime): BrownoutChecker
     {
         return new BrownoutChecker($strategies, $this->createClock($datetime));
+    }
+
+    /**
+     * @param array<string, Strategy> $strategies
+     */
+    private function createDeterministicChecker(array $strategies, string $datetime, int $fixedRandom): BrownoutChecker
+    {
+        $testCase = $this;
+
+        return new class($strategies, $this->createClock($datetime), $fixedRandom, $testCase) extends BrownoutChecker {
+            public function __construct(
+                array $namedStrategies,
+                ?ClockInterface $clock,
+                private readonly int $fixedRandom,
+                private readonly TestCase $testCase,
+            ) {
+                parent::__construct($namedStrategies, $clock);
+            }
+
+            protected function randomInt(int $min, int $max): int
+            {
+                $this->testCase::assertSame(1, $min, 'randomInt min must be 1');
+                $this->testCase::assertSame(100, $max, 'randomInt max must be 100');
+
+                return $this->fixedRandom;
+            }
+        };
     }
 
     private function createClock(string $datetime): ClockInterface
