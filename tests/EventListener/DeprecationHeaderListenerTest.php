@@ -321,6 +321,26 @@ final class DeprecationHeaderListenerTest extends TestCase
         self::assertStringNotContainsString(',', $response->headers->get('Deprecation'));
     }
 
+    public function testResponseOnSunsetAtExactSunsetTime(): void
+    {
+        $checker = $this->createBrownoutChecker(false);
+        $clock = $this->createClock('2025-01-01 00:00:00');
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, true, null, $clock);
+
+        $controller = new #[ApiDeprecated(sunset: '2025-01-01')] class {
+            public function __invoke(): void {}
+        };
+
+        $request = new Request();
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $event = new ControllerEvent($kernel, $controller, $request, HttpKernelInterface::MAIN_REQUEST);
+
+        $this->expectException(GoneHttpException::class);
+        $this->expectExceptionMessage('removed');
+
+        $listener->onKernelController($event);
+    }
+
     public function testStringControllerIsIgnored(): void
     {
         $checker = $this->createBrownoutChecker(false);

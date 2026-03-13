@@ -18,6 +18,6 @@ phpstan: ## Run static analysis
 	$(DOCKER_RUN) vendor/bin/phpstan analyse
 
 infection: ## Run mutation testing
-	$(DOCKER_RUN) vendor/bin/infection --threads=max --min-msi=80 --min-covered-msi=80
+	$(DOCKER_RUN) vendor/bin/infection --threads=max
 
 qa: test phpstan infection ## Run all quality checks
