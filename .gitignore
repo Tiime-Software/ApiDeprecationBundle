@@ -6,3 +6,4 @@ composer.lock
 /tests/cache/
 compose.override.yml
 /.claude/
+/var/

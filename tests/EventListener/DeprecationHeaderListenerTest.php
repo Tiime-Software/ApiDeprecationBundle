@@ -182,6 +182,157 @@ final class DeprecationHeaderListenerTest extends TestCase
         $listener->onKernelController($event);
     }
 
+    public function testSubscribedEventsStructure(): void
+    {
+        $events = DeprecationHeaderListener::getSubscribedEvents();
+
+        self::assertSame(['onKernelResponse', -10], $events[KernelEvents::RESPONSE]);
+    }
+
+    public function testNoBrownoutWhenBrownoutAttributeIsNull(): void
+    {
+        // Brownout checker returns true, but attribute has no brownout strategy set.
+        // The condition requires $attribute->brownout !== null, so no exception should be thrown.
+        $checker = $this->createBrownoutChecker(true);
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false);
+
+        $controller = new #[ApiDeprecated(sunset: '2030-01-01')] class {
+            public function __invoke(): void {}
+        };
+
+        $request = new Request();
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $event = new ControllerEvent($kernel, $controller, $request, HttpKernelInterface::MAIN_REQUEST);
+
+        $listener->onKernelController($event);
+
+        self::assertInstanceOf(ApiDeprecated::class, $request->attributes->get('_api_deprecated'));
+    }
+
+    public function testLinkHeaderConcatenationFormat(): void
+    {
+        $checker = $this->createBrownoutChecker(false);
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false);
+
+        $attribute = new ApiDeprecated(link: '/api/v2/users');
+        $request = new Request();
+        $request->attributes->set('_api_deprecated', $attribute);
+
+        $response = new Response('OK');
+        $response->headers->set('Link', '</page/2>; rel="next"');
+
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $event = new ResponseEvent($kernel, $request, HttpKernelInterface::MAIN_REQUEST, $response);
+
+        $listener->onKernelResponse($event);
+
+        self::assertSame(
+            '</page/2>; rel="next", </api/v2/users>; rel="deprecation"; type="text/html"',
+            $response->headers->get('Link'),
+        );
+    }
+
+    public function testArrayControllerWithMethodAttribute(): void
+    {
+        $checker = $this->createBrownoutChecker(false);
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false);
+
+        $controller = new ArrayControllerFixture();
+        $request = new Request();
+        $kernel = $this->createMock(HttpKernelInterface::class);
+
+        $controllerEvent = new ControllerEvent($kernel, [$controller, 'deprecatedAction'], $request, HttpKernelInterface::MAIN_REQUEST);
+        $listener->onKernelController($controllerEvent);
+
+        self::assertInstanceOf(ApiDeprecated::class, $request->attributes->get('_api_deprecated'));
+
+        $response = new Response('OK');
+        $responseEvent = new ResponseEvent($kernel, $request, HttpKernelInterface::MAIN_REQUEST, $response);
+        $listener->onKernelResponse($responseEvent);
+
+        self::assertTrue($response->headers->has('Deprecation'));
+        self::assertTrue($response->headers->has('Sunset'));
+        self::assertTrue($response->headers->has('Link'));
+    }
+
+    public function testArrayControllerWithClassAttribute(): void
+    {
+        $checker = $this->createBrownoutChecker(false);
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false);
+
+        $controller = new ArrayControllerClassAttributeFixture();
+        $request = new Request();
+        $kernel = $this->createMock(HttpKernelInterface::class);
+
+        $controllerEvent = new ControllerEvent($kernel, [$controller, 'someAction'], $request, HttpKernelInterface::MAIN_REQUEST);
+        $listener->onKernelController($controllerEvent);
+
+        self::assertInstanceOf(ApiDeprecated::class, $request->attributes->get('_api_deprecated'));
+
+        $response = new Response('OK');
+        $responseEvent = new ResponseEvent($kernel, $request, HttpKernelInterface::MAIN_REQUEST, $response);
+        $listener->onKernelResponse($responseEvent);
+
+        self::assertTrue($response->headers->has('Deprecation'));
+        self::assertTrue($response->headers->has('Sunset'));
+    }
+
+    public function testArrayControllerWithoutAttributeDoesNothing(): void
+    {
+        $checker = $this->createBrownoutChecker(false);
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false);
+
+        $controller = new ArrayControllerFixture();
+        $request = new Request();
+        $kernel = $this->createMock(HttpKernelInterface::class);
+
+        $controllerEvent = new ControllerEvent($kernel, [$controller, 'normalAction'], $request, HttpKernelInterface::MAIN_REQUEST);
+        $listener->onKernelController($controllerEvent);
+
+        self::assertNull($request->attributes->get('_api_deprecated'));
+    }
+
+    public function testNonLinkHeaderNotConcatenatedWhenLinkExists(): void
+    {
+        // Pre-existing Link header + deprecation headers (Deprecation, Sunset) that are NOT Link.
+        // This kills the && -> || mutant: with ||, when $name === 'Deprecation' and
+        // $response->headers->has('Link') is true, it would wrongly concatenate onto the Link header.
+        $checker = $this->createBrownoutChecker(false);
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false);
+
+        $attribute = new ApiDeprecated(since: '2024-06-01', sunset: '2030-01-01');
+        $request = new Request();
+        $request->attributes->set('_api_deprecated', $attribute);
+
+        $response = new Response('OK');
+        $response->headers->set('Link', '</page/2>; rel="next"');
+
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $event = new ResponseEvent($kernel, $request, HttpKernelInterface::MAIN_REQUEST, $response);
+
+        $listener->onKernelResponse($event);
+
+        // Deprecation and Sunset headers should be set independently, not concatenated onto Link
+        self::assertSame('</page/2>; rel="next"', $response->headers->get('Link'));
+        self::assertTrue($response->headers->has('Deprecation'));
+        self::assertTrue($response->headers->has('Sunset'));
+        self::assertStringNotContainsString(',', $response->headers->get('Deprecation'));
+    }
+
+    public function testStringControllerIsIgnored(): void
+    {
+        $checker = $this->createBrownoutChecker(false);
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false);
+
+        $request = new Request();
+        $kernel = $this->createMock(HttpKernelInterface::class);
+
+        $controllerEvent = new ControllerEvent($kernel, 'strlen', $request, HttpKernelInterface::MAIN_REQUEST);
+        $listener->onKernelController($controllerEvent);
+
+        self::assertNull($request->attributes->get('_api_deprecated'));
+    }
+
     private function createBrownoutChecker(bool $inWindow): BrownoutChecker&\PHPUnit\Framework\MockObject\MockObject
     {
         $checker = $this->createMock(BrownoutChecker::class);
@@ -189,4 +340,18 @@ final class DeprecationHeaderListenerTest extends TestCase
 
         return $checker;
     }
+}
+
+class ArrayControllerFixture
+{
+    #[ApiDeprecated(since: '2024-06-01', sunset: '2030-01-01', link: '/api/v2/items')]
+    public function deprecatedAction(): void {}
+
+    public function normalAction(): void {}
+}
+
+#[ApiDeprecated(since: '2024-06-01', sunset: '2030-01-01')]
+class ArrayControllerClassAttributeFixture
+{
+    public function someAction(): void {}
 }

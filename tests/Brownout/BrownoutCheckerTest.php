@@ -183,6 +183,20 @@ final class BrownoutCheckerTest extends TestCase
             });
     }
 
+    public function testPhaseActivationAtExactBoundary(): void
+    {
+        // Sunset = 2025-01-01, phase startsBefore = 30 days -> activation = 2024-12-02 00:00:00
+        // Set clock to exactly 2024-12-02 00:00:00 (the activation moment)
+        // Cron "0 * * * *" (every hour), duration 15 -> 00:00 is inside [00:00, 00:15)
+        // This kills the >= to > mutant on line 56: with >, $now == $activationDate would be false
+        $strategy = new Strategy([
+            new Phase(\DateInterval::createFromDateString('30 days'), '0 * * * *', 15),
+        ]);
+        $checker = $this->createChecker(['test' => $strategy], '2024-12-02 00:00:00');
+
+        self::assertTrue($checker->isInBrownoutWindow('test', $this->sunsetDate()));
+    }
+
     public function testUnknownStrategyAlwaysThrows(): void
     {
         $this
