@@ -11,6 +11,7 @@ Symfony bundle for managing API endpoint deprecation via standard HTTP headers, 
 | `Deprecation` | [RFC 9745](https://www.rfc-editor.org/rfc/rfc9745.html) | Indicates when the endpoint was deprecated |
 | `Sunset` | [RFC 8594](https://www.rfc-editor.org/rfc/rfc8594.html) | Indicates when the endpoint will be removed |
 | `Link` | [RFC 9745 §3](https://www.rfc-editor.org/rfc/rfc9745.html#section-3) | Points to deprecation documentation (`rel="deprecation"`) |
+| `Retry-After` | [RFC 7231 §7.1.3](https://www.rfc-editor.org/rfc/rfc7231#section-7.1.3) | Seconds until brownout window ends (brownout 410 responses only) |
 
 ## Installation
 
@@ -147,6 +148,7 @@ During the brownout window, the response is:
 
 ```
 HTTP/1.1 410 Gone
+Retry-After: 540
 Deprecation: @1717200000
 Sunset: Wed, 01 Jan 2025 00:00:00 GMT
 Link: <https://docs.example.com/api/v1/users-deprecation>; rel="deprecation"; type="text/html"

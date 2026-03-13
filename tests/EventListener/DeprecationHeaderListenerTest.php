@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tiime\ApiDeprecationBundle\Tests\EventListener;
 
 use PHPUnit\Framework\TestCase;
+use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -406,12 +407,90 @@ final class DeprecationHeaderListenerTest extends TestCase
         $listener->onKernelController($event);
     }
 
+    public function testBrownoutIncludesRetryAfterHeader(): void
+    {
+        $checker = $this->createMock(BrownoutChecker::class);
+        $checker->method('getBrownoutWindowEnd')
+            ->willReturn(new \DateTimeImmutable('2024-12-20 10:05:00', new \DateTimeZone('UTC')));
+
+        $clock = $this->createClock('2024-12-20 10:00:00');
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false, null, $clock);
+
+        $controller = new #[ApiDeprecated(since: '2024-06-01', sunset: '2030-01-01', brownout: 'progressive')] class {
+            public function __invoke(): void {}
+        };
+
+        $request = new Request();
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $event = new ControllerEvent($kernel, $controller, $request, HttpKernelInterface::MAIN_REQUEST);
+
+        try {
+            $listener->onKernelController($event);
+            self::fail('Expected GoneHttpException');
+        } catch (GoneHttpException $e) {
+            $headers = $e->getHeaders();
+            self::assertArrayHasKey('Retry-After', $headers);
+            self::assertSame('300', $headers['Retry-After']);
+        }
+    }
+
+    public function testBrownoutRetryAfterIsZeroWhenWindowEndsPast(): void
+    {
+        $checker = $this->createMock(BrownoutChecker::class);
+        $checker->method('getBrownoutWindowEnd')
+            ->willReturn(new \DateTimeImmutable('2024-12-20 09:59:59', new \DateTimeZone('UTC')));
+
+        $clock = $this->createClock('2024-12-20 10:00:00');
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false, null, $clock);
+
+        $controller = new #[ApiDeprecated(since: '2024-06-01', sunset: '2030-01-01', brownout: 'progressive')] class {
+            public function __invoke(): void {}
+        };
+
+        $request = new Request();
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $event = new ControllerEvent($kernel, $controller, $request, HttpKernelInterface::MAIN_REQUEST);
+
+        try {
+            $listener->onKernelController($event);
+            self::fail('Expected GoneHttpException');
+        } catch (GoneHttpException $e) {
+            $headers = $e->getHeaders();
+            self::assertArrayHasKey('Retry-After', $headers);
+            self::assertSame('0', $headers['Retry-After']);
+        }
+    }
+
     private function createBrownoutChecker(bool $inWindow): BrownoutChecker&\PHPUnit\Framework\MockObject\MockObject
     {
         $checker = $this->createMock(BrownoutChecker::class);
         $checker->method('isInBrownoutWindow')->willReturn($inWindow);
 
+        if ($inWindow) {
+            $checker->method('getBrownoutWindowEnd')
+                ->willReturn(new \DateTimeImmutable('2024-12-20 10:10:00', new \DateTimeZone('UTC')));
+        } else {
+            $checker->method('getBrownoutWindowEnd')->willReturn(null);
+        }
+
         return $checker;
+    }
+
+    private function createClock(string $datetime): ClockInterface
+    {
+        return new class($datetime) implements ClockInterface {
+            private \DateTimeImmutable $now;
+
+            public function __construct(string $datetime)
+            {
+                $this->now = new \DateTimeImmutable($datetime, new \DateTimeZone('UTC'));
+            }
+
+            public function now(): \DateTimeImmutable
+            {
+                return $this->now;
+            }
+        };
     }
 }
 

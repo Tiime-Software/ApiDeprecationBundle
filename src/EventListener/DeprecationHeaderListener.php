@@ -9,6 +9,7 @@ use Symfony\Component\HttpKernel\Event\ControllerEvent;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
 use Symfony\Component\HttpKernel\Exception\GoneHttpException;
 use Symfony\Component\HttpKernel\KernelEvents;
+use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Tiime\ApiDeprecationBundle\Attribute\ApiDeprecated;
 use Tiime\ApiDeprecationBundle\Attribute\ApiDeprecatedResolver;
@@ -22,6 +23,7 @@ final class DeprecationHeaderListener implements EventSubscriberInterface
         private readonly BrownoutChecker $brownoutChecker,
         private readonly bool $responseOnSunset,
         private readonly ?LoggerInterface $logger = null,
+        private readonly ?ClockInterface $clock = null,
     ) {
     }
 
@@ -50,7 +52,7 @@ final class DeprecationHeaderListener implements EventSubscriberInterface
         $this->logger?->info('Deprecated API endpoint called.', ['since' => $attribute->since, 'sunset' => $attribute->sunset]);
 
         $headers = $this->buildHeaders($attribute);
-        $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+        $now = $this->now();
         $sunsetPassed = $attribute->parsedSunset !== null && $now >= $attribute->parsedSunset;
 
         // After sunset: permanent 410, brownouts no longer relevant
@@ -71,13 +73,20 @@ final class DeprecationHeaderListener implements EventSubscriberInterface
             ));
         }
 
-        if ($attribute->brownout !== null && $attribute->parsedSunset !== null && !$sunsetPassed && $this->brownoutChecker->isInBrownoutWindow($attribute->brownout, $attribute->parsedSunset)) {
-            $this->logger?->warning('Brownout active, returning 410 Gone.', ['brownout' => $attribute->brownout, 'sunset' => $attribute->sunset]);
+        if ($attribute->brownout !== null && $attribute->parsedSunset !== null && !$sunsetPassed) {
+            $windowEnd = $this->brownoutChecker->getBrownoutWindowEnd($attribute->brownout, $attribute->parsedSunset);
 
-            throw new GoneHttpException(
-                'This endpoint is deprecated and currently unavailable (brownout).',
-                headers: $headers,
-            );
+            if ($windowEnd !== null) {
+                $retryAfter = $windowEnd->getTimestamp() - $now->getTimestamp();
+                $headers['Retry-After'] = (string) max(0, $retryAfter);
+
+                $this->logger?->warning('Brownout active, returning 410 Gone.', ['brownout' => $attribute->brownout, 'sunset' => $attribute->sunset]);
+
+                throw new GoneHttpException(
+                    'This endpoint is deprecated and currently unavailable (brownout).',
+                    headers: $headers,
+                );
+            }
         }
     }
 
@@ -140,5 +149,14 @@ final class DeprecationHeaderListener implements EventSubscriberInterface
         }
 
         return $headers;
+    }
+
+    private function now(): \DateTimeImmutable
+    {
+        if ($this->clock !== null) {
+            return $this->clock->now();
+        }
+
+        return new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
     }
 }
