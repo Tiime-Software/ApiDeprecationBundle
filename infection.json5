@@ -8,6 +8,6 @@
         "summary": "var/infection/summary.log"
     },
     "tmpDir": "var/infection/tmp",
-    "minMsi": 80,
-    "minCoveredMsi": 80
+    "minMsi": 95,
+    "minCoveredMsi": 95
 }
