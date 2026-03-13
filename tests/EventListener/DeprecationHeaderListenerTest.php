@@ -499,7 +499,7 @@ final class DeprecationHeaderListenerTest extends TestCase
                 return $event;
             });
 
-        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, true, $dispatcher);
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, true, eventDispatcher: $dispatcher);
 
         $controller = new #[ApiDeprecated(sunset: '2020-01-01')] class {
             public function __invoke(): void {}
@@ -525,7 +525,7 @@ final class DeprecationHeaderListenerTest extends TestCase
             ->method('dispatch')
             ->with(self::isInstanceOf(ApiSunsetEvent::class));
 
-        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, true, $dispatcher);
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, true, eventDispatcher: $dispatcher);
 
         $controller = new #[ApiDeprecated(sunset: '2020-01-01')] class {
             public function __invoke(): void {}
@@ -556,7 +556,7 @@ final class DeprecationHeaderListenerTest extends TestCase
                 return $event;
             });
 
-        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false, $dispatcher);
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false, eventDispatcher: $dispatcher);
 
         $controller = new #[ApiDeprecated(since: '2024-06-01', sunset: '2030-01-01', brownout: 'progressive')] class {
             public function __invoke(): void {}
@@ -581,7 +581,7 @@ final class DeprecationHeaderListenerTest extends TestCase
             ->method('dispatch')
             ->with(self::isInstanceOf(ApiBrownoutEvent::class));
 
-        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false, $dispatcher);
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false, eventDispatcher: $dispatcher);
 
         $controller = new #[ApiDeprecated(since: '2024-06-01', sunset: '2030-01-01', brownout: 'progressive')] class {
             public function __invoke(): void {}
