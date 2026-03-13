@@ -171,8 +171,8 @@ If `response_on_sunset` is enabled (default), the endpoint permanently returns `
 
 ## Requirements
 
-- PHP >= 8.2
-- Symfony 6.4 or 7.x
+- PHP >= 8.3
+- Symfony 6.4 or 7.x or 8.x
 
 ## Tests
 
