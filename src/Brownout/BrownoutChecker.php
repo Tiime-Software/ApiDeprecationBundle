@@ -31,6 +31,10 @@ class BrownoutChecker
             return false;
         }
 
+        if ($activePhase instanceof PercentagePhase) {
+            return $this->randomInt(1, 100) <= $activePhase->rejectPercentage;
+        }
+
         $now = $this->now();
         $cron = new CronExpression($activePhase->cron);
 
@@ -45,7 +49,12 @@ class BrownoutChecker
         return $now >= $previousRun && $now < $windowEnd;
     }
 
-    private function resolveActivePhase(Strategy $strategy, \DateTimeImmutable $sunsetDate): ?Phase
+    protected function randomInt(int $min, int $max): int
+    {
+        return random_int($min, $max);
+    }
+
+    private function resolveActivePhase(Strategy $strategy, \DateTimeImmutable $sunsetDate): Phase|PercentagePhase|null
     {
         $now = $this->now();
         $activePhase = null;
