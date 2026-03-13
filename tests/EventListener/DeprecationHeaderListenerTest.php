@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tiime\ApiDeprecationBundle\Tests\EventListener;
 
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\ControllerEvent;
@@ -331,6 +332,78 @@ final class DeprecationHeaderListenerTest extends TestCase
         $listener->onKernelController($controllerEvent);
 
         self::assertNull($request->attributes->get('_api_deprecated'));
+    }
+
+    public function testLoggerInfoCalledOnDeprecatedEndpoint(): void
+    {
+        $checker = $this->createBrownoutChecker(false);
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::once())->method('info')->with(
+            'Deprecated API endpoint called.',
+            ['since' => '2024-06-01', 'sunset' => '2030-01-01'],
+        );
+
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false, $logger);
+
+        $controller = new #[ApiDeprecated(since: '2024-06-01', sunset: '2030-01-01')] class {
+            public function __invoke(): void {}
+        };
+
+        $request = new Request();
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $event = new ControllerEvent($kernel, $controller, $request, HttpKernelInterface::MAIN_REQUEST);
+
+        $listener->onKernelController($event);
+    }
+
+    public function testLoggerWarningCalledOnBrownout(): void
+    {
+        $checker = $this->createBrownoutChecker(true);
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::once())->method('info');
+        $logger->expects(self::once())->method('warning')->with(
+            'Brownout active, returning 410 Gone.',
+            ['brownout' => 'progressive', 'sunset' => '2030-01-01'],
+        );
+
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false, $logger);
+
+        $controller = new #[ApiDeprecated(since: '2024-06-01', sunset: '2030-01-01', brownout: 'progressive')] class {
+            public function __invoke(): void {}
+        };
+
+        $request = new Request();
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $event = new ControllerEvent($kernel, $controller, $request, HttpKernelInterface::MAIN_REQUEST);
+
+        $this->expectException(GoneHttpException::class);
+
+        $listener->onKernelController($event);
+    }
+
+    public function testLoggerNoticeCalledOnSunset(): void
+    {
+        $checker = $this->createBrownoutChecker(false);
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::once())->method('info');
+        $logger->expects(self::once())->method('notice')->with(
+            'Sunset endpoint called, returning 410 Gone.',
+            ['sunset' => '2020-01-01'],
+        );
+
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, true, $logger);
+
+        $controller = new #[ApiDeprecated(sunset: '2020-01-01')] class {
+            public function __invoke(): void {}
+        };
+
+        $request = new Request();
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $event = new ControllerEvent($kernel, $controller, $request, HttpKernelInterface::MAIN_REQUEST);
+
+        $this->expectException(GoneHttpException::class);
+
+        $listener->onKernelController($event);
     }
 
     private function createBrownoutChecker(bool $inWindow): BrownoutChecker&\PHPUnit\Framework\MockObject\MockObject

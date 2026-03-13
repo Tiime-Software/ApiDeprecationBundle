@@ -72,6 +72,7 @@ final class ApiDeprecationBundle extends AbstractBundle
                     service('api_deprecation.header_builder'),
                     service('api_deprecation.brownout_checker'),
                     $config['response_on_sunset'],
+                    $builder->has('logger') ? service('logger') : null,
                 ])
                 ->tag('kernel.event_subscriber')
         ;
