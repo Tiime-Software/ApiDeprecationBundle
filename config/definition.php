@@ -10,7 +10,7 @@ return static function (DefinitionConfigurator $definition): void {
             ->booleanNode('enabled')
                 ->defaultTrue()
             ->end()
-            ->booleanNode('response_on_sunset')
+            ->booleanNode('gone_after_sunset')
                 ->defaultTrue()
                 ->info('Return 410 Gone after the sunset date has passed')
             ->end()

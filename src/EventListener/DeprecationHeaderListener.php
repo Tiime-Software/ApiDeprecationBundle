@@ -25,7 +25,7 @@ final class DeprecationHeaderListener implements EventSubscriberInterface
     public function __construct(
         private readonly HeaderBuilder $headerBuilder,
         private readonly BrownoutChecker $brownoutChecker,
-        private readonly bool $responseOnSunset,
+        private readonly bool $goneAfterSunset,
         private readonly ?LoggerInterface $logger = null,
         private readonly ?ClockInterface $clock = null,
         private readonly ?EventDispatcherInterface $eventDispatcher = null,
@@ -61,7 +61,7 @@ final class DeprecationHeaderListener implements EventSubscriberInterface
         $sunsetPassed = $attribute->parsedSunset !== null && $now >= $attribute->parsedSunset;
 
         // After sunset: permanent 410, brownouts no longer relevant
-        if ($this->responseOnSunset && $sunsetPassed) {
+        if ($this->goneAfterSunset && $sunsetPassed) {
             $this->logger?->notice('Sunset endpoint called, returning 410 Gone.', ['sunset' => $attribute->sunset]);
 
             $customResponse = $this->dispatchSunsetEvent($attribute, $headers);

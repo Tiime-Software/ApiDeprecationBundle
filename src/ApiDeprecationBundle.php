@@ -25,7 +25,7 @@ final class ApiDeprecationBundle extends AbstractBundle
     }
 
     /**
-     * @param array{enabled: bool, brownout_strategies: array<string, array{phases: list<array{starts_before: string, cron: string, duration: int}>}>, response_on_sunset: bool} $config
+     * @param array{enabled: bool, brownout_strategies: array<string, array{phases: list<array{starts_before: string, cron: string, duration: int}>}>, gone_after_sunset: bool} $config
      */
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
     {
@@ -71,7 +71,7 @@ final class ApiDeprecationBundle extends AbstractBundle
                 ->args([
                     service('api_deprecation.header_builder'),
                     service('api_deprecation.brownout_checker'),
-                    $config['response_on_sunset'],
+                    $config['gone_after_sunset'],
                     $builder->has('logger') ? service('logger') : null,
                     $builder->has('clock') ? service('clock') : null,
                     service('event_dispatcher')->nullOnInvalid(),

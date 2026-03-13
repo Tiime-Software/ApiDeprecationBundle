@@ -168,7 +168,7 @@ final class DeprecationHeaderListenerTest extends TestCase
         self::assertStringContainsString('</api/v2/users>; rel="deprecation"; type="text/html"', $response->headers->get('Link'));
     }
 
-    public function testResponseOnSunsetThrows410(): void
+    public function testGoneAfterSunsetThrows410(): void
     {
         $checker = $this->createBrownoutChecker(false);
         $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, true);
@@ -324,7 +324,7 @@ final class DeprecationHeaderListenerTest extends TestCase
         self::assertStringNotContainsString(',', $response->headers->get('Deprecation'));
     }
 
-    public function testResponseOnSunsetAtExactSunsetTime(): void
+    public function testGoneAfterSunsetAtExactSunsetTime(): void
     {
         $checker = $this->createBrownoutChecker(false);
         $clock = $this->createClock('2025-01-01 00:00:00');

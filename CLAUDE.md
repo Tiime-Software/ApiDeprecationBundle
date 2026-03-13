@@ -39,7 +39,7 @@ docker compose run --rm php <command>
 3. `BrownoutChecker` determines if current time falls within a brownout window. Phases are defined relative to sunset (e.g., "starts 30 days before"), each with a cron schedule and duration. The smallest active `startsBefore` wins. Supports PSR-20 `ClockInterface` injection for deterministic testing.
 4. `HeaderBuilder` formats headers per RFC specs (RFC 9745 `@timestamp`, RFC 7231 HTTP-date for Sunset, RFC 8594 Link relation).
 
-**Bundle configuration** (`config/definition.php`): enabled toggle, `response_on_sunset` (410 vs passthrough), named brownout strategies with phases.
+**Bundle configuration** (`config/definition.php`): enabled toggle, `gone_after_sunset` (410 vs passthrough), named brownout strategies with phases.
 
 ## Testing
 
