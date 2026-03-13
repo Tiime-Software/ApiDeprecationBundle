@@ -25,7 +25,7 @@ composer require tiime/api-deprecation-bundle
 # config/packages/api_deprecation.yaml
 api_deprecation:
     enabled: true
-    response_on_sunset: true         # return 410 Gone after the sunset date
+    gone_after_sunset: true          # return 410 Gone after the sunset date
     brownout_strategies:
         progressive:
             phases:
@@ -160,7 +160,7 @@ Outside the window, the endpoint works normally with deprecation headers.
 
 ## Behavior after sunset
 
-If `response_on_sunset` is enabled (default), the endpoint permanently returns `410 Gone` once the sunset date has passed.
+If `gone_after_sunset` is enabled (default), the endpoint permanently returns `410 Gone` once the sunset date has passed.
 
 ## Customizing the error response
 
