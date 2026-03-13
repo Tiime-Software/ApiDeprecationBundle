@@ -234,6 +234,21 @@ final class BrownoutCheckerTest extends TestCase
         self::assertSame('2024-12-10 10:15:00', $windowEnd->format('Y-m-d H:i:s'));
     }
 
+    public function testGetBrownoutWindowEndAtExactCronTime(): void
+    {
+        $strategy = new Strategy([
+            new Phase(\DateInterval::createFromDateString('30 days'), '0 * * * *', 15),
+        ]);
+        // Clock at exactly 10:00:00 — the cron run time itself
+        $checker = $this->createChecker(['test' => $strategy], '2024-12-10 10:00:00');
+
+        $windowEnd = $checker->getBrownoutWindowEnd('test', $this->sunsetDate());
+
+        self::assertNotNull($windowEnd);
+        // Window should be [10:00, 10:15), so end = 10:15
+        self::assertSame('2024-12-10 10:15:00', $windowEnd->format('Y-m-d H:i:s'));
+    }
+
     public function testGetBrownoutWindowEndReturnsNullWhenTooEarly(): void
     {
         $strategy = $this->createProgressiveStrategy();

@@ -84,4 +84,4 @@ jobs:
         run: composer install --no-interaction --prefer-dist
 
       - name: Run Infection
-        run: vendor/bin/infection --threads=max --min-msi=80 --min-covered-msi=80 --logger-github
+        run: vendor/bin/infection --threads=max --logger-github

@@ -121,6 +121,39 @@ final class DeprecationRouteDescriberTest extends TestCase
         self::assertStringContainsString('Sunset date: 2025-06-01', $operation->description);
     }
 
+    public function testOnlySpecifiedMethodsAreDeprecated(): void
+    {
+        $api = $this->createOpenApi();
+        $route = new Route('/api/users', methods: ['GET']);
+        $reflection = new \ReflectionMethod(MethodLevelController::class, 'deprecatedAction');
+
+        $this->describer->describe($api, $route, $reflection);
+
+        $pathItem = Util::getPath($api, '/api/users');
+
+        // GET should be deprecated
+        $getOp = Util::getOperation($pathItem, 'get');
+        self::assertTrue($getOp->deprecated);
+
+        // POST should NOT be marked deprecated (it was not in route methods)
+        $postOp = Util::getOperation($pathItem, 'post');
+        self::assertNotTrue($postOp->deprecated);
+    }
+
+    public function testFreshOperationDescriptionIsSetExactly(): void
+    {
+        $api = $this->createOpenApi();
+        $route = new Route('/api/items', methods: ['GET']);
+        $reflection = new \ReflectionMethod(MethodLevelController::class, 'sinceOnlyAction');
+
+        $this->describer->describe($api, $route, $reflection);
+
+        $operation = Util::getOperation(Util::getPath($api, '/api/items'), 'get');
+
+        // Description should be exactly the notice, no "\n\n" prefix
+        self::assertSame('Deprecated since: 2024-06-01', $operation->description);
+    }
+
     public function testAppendsToExistingDescription(): void
     {
         $api = $this->createOpenApi();
@@ -133,8 +166,7 @@ final class DeprecationRouteDescriberTest extends TestCase
 
         $this->describer->describe($api, $route, $reflection);
 
-        self::assertStringStartsWith('Returns a list of items.', $operation->description);
-        self::assertStringContainsString('Deprecated since: 2024-06-01', $operation->description);
+        self::assertSame("Returns a list of items.\n\nDeprecated since: 2024-06-01", $operation->description);
     }
 
     private function createOpenApi(): OpenApi
