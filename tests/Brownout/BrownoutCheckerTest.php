@@ -183,6 +183,60 @@ final class BrownoutCheckerTest extends TestCase
             });
     }
 
+    public function testGetBrownoutWindowEndReturnsDateTimeWhenInWindow(): void
+    {
+        // Phase 1: cron "0 10 * * 1" (Monday 10h), duration 15min.
+        // Clock: 2024-12-02 10:05 (Monday). Window: [10:00, 10:15).
+        $strategy = $this->createProgressiveStrategy();
+        $checker = $this->createChecker(['progressive' => $strategy], '2024-12-02 10:05:00');
+
+        $windowEnd = $checker->getBrownoutWindowEnd('progressive', $this->sunsetDate());
+
+        self::assertNotNull($windowEnd);
+        self::assertInstanceOf(\DateTimeImmutable::class, $windowEnd);
+    }
+
+    public function testGetBrownoutWindowEndReturnsNullWhenOutsideWindow(): void
+    {
+        // Phase 3 active but clock at 15:50 -> outside [15:00, 15:45).
+        $strategy = $this->createProgressiveStrategy();
+        $checker = $this->createChecker(['progressive' => $strategy], '2024-12-26 15:50:00');
+
+        self::assertNull($checker->getBrownoutWindowEnd('progressive', $this->sunsetDate()));
+    }
+
+    public function testGetBrownoutWindowEndReturnsCorrectTime(): void
+    {
+        $strategy = new Strategy([
+            new Phase(\DateInterval::createFromDateString('30 days'), '0 * * * *', 15),
+        ]);
+        // Clock: 2024-12-10 10:05. Cron runs at 10:00, duration 15min -> window end = 10:15.
+        $checker = $this->createChecker(['test' => $strategy], '2024-12-10 10:05:00');
+
+        $windowEnd = $checker->getBrownoutWindowEnd('test', $this->sunsetDate());
+
+        self::assertNotNull($windowEnd);
+        self::assertSame('2024-12-10 10:15:00', $windowEnd->format('Y-m-d H:i:s'));
+    }
+
+    public function testGetBrownoutWindowEndReturnsNullWhenTooEarly(): void
+    {
+        $strategy = $this->createProgressiveStrategy();
+        $checker = $this->createChecker(['progressive' => $strategy], '2024-10-01 10:05:00');
+
+        self::assertNull($checker->getBrownoutWindowEnd('progressive', $this->sunsetDate()));
+    }
+
+    public function testGetBrownoutWindowEndThrowsForUnknownStrategy(): void
+    {
+        $checker = $this->createChecker([], '2024-12-20 10:00:00');
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Unknown brownout strategy "nonexistent"');
+
+        $checker->getBrownoutWindowEnd('nonexistent', $this->sunsetDate());
+    }
+
     public function testPhaseActivationAtExactBoundary(): void
     {
         // Sunset = 2025-01-01, phase startsBefore = 30 days -> activation = 2024-12-02 00:00:00

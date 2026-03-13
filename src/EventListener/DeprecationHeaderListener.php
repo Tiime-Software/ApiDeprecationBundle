@@ -71,13 +71,20 @@ final class DeprecationHeaderListener implements EventSubscriberInterface
             ));
         }
 
-        if ($attribute->brownout !== null && $attribute->parsedSunset !== null && !$sunsetPassed && $this->brownoutChecker->isInBrownoutWindow($attribute->brownout, $attribute->parsedSunset)) {
-            $this->logger?->warning('Brownout active, returning 410 Gone.', ['brownout' => $attribute->brownout, 'sunset' => $attribute->sunset]);
+        if ($attribute->brownout !== null && $attribute->parsedSunset !== null && !$sunsetPassed) {
+            $windowEnd = $this->brownoutChecker->getBrownoutWindowEnd($attribute->brownout, $attribute->parsedSunset);
 
-            throw new GoneHttpException(
-                'This endpoint is deprecated and currently unavailable (brownout).',
-                headers: $headers,
-            );
+            if ($windowEnd !== null) {
+                $retryAfter = $windowEnd->getTimestamp() - (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->getTimestamp();
+                $headers['Retry-After'] = (string) max(0, $retryAfter);
+
+                $this->logger?->warning('Brownout active, returning 410 Gone.', ['brownout' => $attribute->brownout, 'sunset' => $attribute->sunset]);
+
+                throw new GoneHttpException(
+                    'This endpoint is deprecated and currently unavailable (brownout).',
+                    headers: $headers,
+                );
+            }
         }
     }
 

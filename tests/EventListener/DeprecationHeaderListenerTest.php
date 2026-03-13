@@ -406,10 +406,72 @@ final class DeprecationHeaderListenerTest extends TestCase
         $listener->onKernelController($event);
     }
 
+    public function testBrownoutIncludesRetryAfterHeader(): void
+    {
+        $checker = $this->createMock(BrownoutChecker::class);
+        $checker->method('getBrownoutWindowEnd')
+            ->willReturn(new \DateTimeImmutable('+5 minutes', new \DateTimeZone('UTC')));
+
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false);
+
+        $controller = new #[ApiDeprecated(since: '2024-06-01', sunset: '2030-01-01', brownout: 'progressive')] class {
+            public function __invoke(): void {}
+        };
+
+        $request = new Request();
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $event = new ControllerEvent($kernel, $controller, $request, HttpKernelInterface::MAIN_REQUEST);
+
+        try {
+            $listener->onKernelController($event);
+            self::fail('Expected GoneHttpException');
+        } catch (GoneHttpException $e) {
+            $headers = $e->getHeaders();
+            self::assertArrayHasKey('Retry-After', $headers);
+            $retryAfter = (int) $headers['Retry-After'];
+            // Should be approximately 300 seconds (5 minutes), allow some tolerance
+            self::assertGreaterThan(250, $retryAfter);
+            self::assertLessThanOrEqual(300, $retryAfter);
+        }
+    }
+
+    public function testBrownoutRetryAfterIsZeroWhenWindowEndsPast(): void
+    {
+        $checker = $this->createMock(BrownoutChecker::class);
+        $checker->method('getBrownoutWindowEnd')
+            ->willReturn(new \DateTimeImmutable('-1 second', new \DateTimeZone('UTC')));
+
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false);
+
+        $controller = new #[ApiDeprecated(since: '2024-06-01', sunset: '2030-01-01', brownout: 'progressive')] class {
+            public function __invoke(): void {}
+        };
+
+        $request = new Request();
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $event = new ControllerEvent($kernel, $controller, $request, HttpKernelInterface::MAIN_REQUEST);
+
+        try {
+            $listener->onKernelController($event);
+            self::fail('Expected GoneHttpException');
+        } catch (GoneHttpException $e) {
+            $headers = $e->getHeaders();
+            self::assertArrayHasKey('Retry-After', $headers);
+            self::assertSame('0', $headers['Retry-After']);
+        }
+    }
+
     private function createBrownoutChecker(bool $inWindow): BrownoutChecker&\PHPUnit\Framework\MockObject\MockObject
     {
         $checker = $this->createMock(BrownoutChecker::class);
         $checker->method('isInBrownoutWindow')->willReturn($inWindow);
+
+        if ($inWindow) {
+            $checker->method('getBrownoutWindowEnd')
+                ->willReturn(new \DateTimeImmutable('+10 minutes', new \DateTimeZone('UTC')));
+        } else {
+            $checker->method('getBrownoutWindowEnd')->willReturn(null);
+        }
 
         return $checker;
     }
