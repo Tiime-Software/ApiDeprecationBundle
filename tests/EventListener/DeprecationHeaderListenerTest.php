@@ -597,6 +597,143 @@ final class DeprecationHeaderListenerTest extends TestCase
         $listener->onKernelController($event);
     }
 
+    public function testSunsetCustomResponseDoesNotDuplicateLinkHeader(): void
+    {
+        $checker = $this->createBrownoutChecker(false);
+        $customResponse = new Response('{"error": "gone"}', Response::HTTP_GONE, [
+            'Content-Type' => 'application/json',
+            'Link' => '</api/v2/users>; rel="deprecation"; type="text/html"',
+        ]);
+
+        $dispatcher = $this->createMock(EventDispatcherInterface::class);
+        $dispatcher->expects(self::once())
+            ->method('dispatch')
+            ->with(self::isInstanceOf(ApiSunsetEvent::class))
+            ->willReturnCallback(function (ApiSunsetEvent $event) use ($customResponse) {
+                $event->setResponse($customResponse);
+
+                return $event;
+            });
+
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, true, eventDispatcher: $dispatcher);
+
+        $controller = new #[ApiDeprecated(sunset: '2020-01-01', link: '/api/v2/users')] class {
+            public function __invoke(): void {}
+        };
+
+        $request = new Request();
+        $kernel = $this->createMock(HttpKernelInterface::class);
+
+        $controllerEvent = new ControllerEvent($kernel, $controller, $request, HttpKernelInterface::MAIN_REQUEST);
+        $listener->onKernelController($controllerEvent);
+
+        // Simulate the full lifecycle: controller returns the custom response, then onKernelResponse fires
+        $responseEvent = new ResponseEvent($kernel, $request, HttpKernelInterface::MAIN_REQUEST, $customResponse);
+        $listener->onKernelResponse($responseEvent);
+
+        // Link header must appear exactly once, not duplicated
+        self::assertSame(
+            '</api/v2/users>; rel="deprecation"; type="text/html"',
+            $customResponse->headers->get('Link'),
+        );
+    }
+
+    public function testSunsetExceptionRemovesAttributeFromRequest(): void
+    {
+        $checker = $this->createBrownoutChecker(false);
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, true);
+
+        $controller = new #[ApiDeprecated(sunset: '2020-01-01', link: '/api/v2/users')] class {
+            public function __invoke(): void {}
+        };
+
+        $request = new Request();
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $event = new ControllerEvent($kernel, $controller, $request, HttpKernelInterface::MAIN_REQUEST);
+
+        try {
+            $listener->onKernelController($event);
+            self::fail('Expected GoneHttpException');
+        } catch (GoneHttpException $e) {
+            // After the exception, the attribute should have been removed
+            // so onKernelResponse won't re-add headers to the error response
+            self::assertNull($request->attributes->get('_api_deprecated'));
+
+            // The exception itself should carry the headers
+            $headers = $e->getHeaders();
+            self::assertArrayHasKey('Link', $headers);
+            self::assertArrayHasKey('Sunset', $headers);
+        }
+    }
+
+    public function testBrownoutCustomResponseDoesNotDuplicateLinkHeader(): void
+    {
+        $checker = $this->createBrownoutChecker(true);
+        $customResponse = new Response('{"error": "brownout"}', Response::HTTP_GONE, [
+            'Content-Type' => 'application/json',
+            'Link' => '</api/v2/users>; rel="deprecation"; type="text/html"',
+        ]);
+
+        $dispatcher = $this->createMock(EventDispatcherInterface::class);
+        $dispatcher->expects(self::once())
+            ->method('dispatch')
+            ->with(self::isInstanceOf(ApiBrownoutEvent::class))
+            ->willReturnCallback(function (ApiBrownoutEvent $event) use ($customResponse) {
+                $event->setResponse($customResponse);
+
+                return $event;
+            });
+
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false, eventDispatcher: $dispatcher);
+
+        $controller = new #[ApiDeprecated(since: '2024-06-01', sunset: '2030-01-01', brownout: 'progressive', link: '/api/v2/users')] class {
+            public function __invoke(): void {}
+        };
+
+        $request = new Request();
+        $kernel = $this->createMock(HttpKernelInterface::class);
+
+        $controllerEvent = new ControllerEvent($kernel, $controller, $request, HttpKernelInterface::MAIN_REQUEST);
+        $listener->onKernelController($controllerEvent);
+
+        // Simulate the full lifecycle: controller returns the custom response, then onKernelResponse fires
+        $responseEvent = new ResponseEvent($kernel, $request, HttpKernelInterface::MAIN_REQUEST, $customResponse);
+        $listener->onKernelResponse($responseEvent);
+
+        // Link header must appear exactly once, not duplicated
+        self::assertSame(
+            '</api/v2/users>; rel="deprecation"; type="text/html"',
+            $customResponse->headers->get('Link'),
+        );
+    }
+
+    public function testBrownoutExceptionRemovesAttributeFromRequest(): void
+    {
+        $checker = $this->createBrownoutChecker(true);
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false);
+
+        $controller = new #[ApiDeprecated(since: '2024-06-01', sunset: '2030-01-01', brownout: 'progressive', link: '/api/v2/users')] class {
+            public function __invoke(): void {}
+        };
+
+        $request = new Request();
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $event = new ControllerEvent($kernel, $controller, $request, HttpKernelInterface::MAIN_REQUEST);
+
+        try {
+            $listener->onKernelController($event);
+            self::fail('Expected GoneHttpException');
+        } catch (GoneHttpException $e) {
+            // After the exception, the attribute should have been removed
+            self::assertNull($request->attributes->get('_api_deprecated'));
+
+            // The exception itself should carry the headers
+            $headers = $e->getHeaders();
+            self::assertArrayHasKey('Link', $headers);
+            self::assertArrayHasKey('Retry-After', $headers);
+        }
+    }
+
     private function createBrownoutChecker(bool $inWindow): BrownoutChecker&\PHPUnit\Framework\MockObject\MockObject
     {
         $checker = $this->createMock(BrownoutChecker::class);

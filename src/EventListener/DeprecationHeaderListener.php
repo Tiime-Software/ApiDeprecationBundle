@@ -67,10 +67,13 @@ final class DeprecationHeaderListener implements EventSubscriberInterface
             $customResponse = $this->dispatchSunsetEvent($attribute, $headers);
 
             if ($customResponse !== null) {
+                $event->getRequest()->attributes->remove('_api_deprecated');
                 $event->setController(static fn () => $customResponse);
 
                 return;
             }
+
+            $event->getRequest()->attributes->remove('_api_deprecated');
 
             throw new GoneHttpException(
                 'This endpoint has been removed.',
@@ -98,10 +101,13 @@ final class DeprecationHeaderListener implements EventSubscriberInterface
                 $customResponse = $this->dispatchBrownoutEvent($attribute, $headers);
 
                 if ($customResponse !== null) {
+                    $event->getRequest()->attributes->remove('_api_deprecated');
                     $event->setController(static fn () => $customResponse);
 
                     return;
                 }
+
+                $event->getRequest()->attributes->remove('_api_deprecated');
 
                 throw new GoneHttpException(
                     'This endpoint is deprecated and currently unavailable (brownout).',
