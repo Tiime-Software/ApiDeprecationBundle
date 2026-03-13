@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tiime\ApiDeprecationBundle\Tests\EventListener;
 
 use PHPUnit\Framework\TestCase;
+use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -410,9 +411,10 @@ final class DeprecationHeaderListenerTest extends TestCase
     {
         $checker = $this->createMock(BrownoutChecker::class);
         $checker->method('getBrownoutWindowEnd')
-            ->willReturn(new \DateTimeImmutable('+5 minutes', new \DateTimeZone('UTC')));
+            ->willReturn(new \DateTimeImmutable('2024-12-20 10:05:00', new \DateTimeZone('UTC')));
 
-        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false);
+        $clock = $this->createClock('2024-12-20 10:00:00');
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false, null, $clock);
 
         $controller = new #[ApiDeprecated(since: '2024-06-01', sunset: '2030-01-01', brownout: 'progressive')] class {
             public function __invoke(): void {}
@@ -428,10 +430,7 @@ final class DeprecationHeaderListenerTest extends TestCase
         } catch (GoneHttpException $e) {
             $headers = $e->getHeaders();
             self::assertArrayHasKey('Retry-After', $headers);
-            $retryAfter = (int) $headers['Retry-After'];
-            // Should be approximately 300 seconds (5 minutes), allow some tolerance
-            self::assertGreaterThan(250, $retryAfter);
-            self::assertLessThanOrEqual(300, $retryAfter);
+            self::assertSame('300', $headers['Retry-After']);
         }
     }
 
@@ -439,9 +438,10 @@ final class DeprecationHeaderListenerTest extends TestCase
     {
         $checker = $this->createMock(BrownoutChecker::class);
         $checker->method('getBrownoutWindowEnd')
-            ->willReturn(new \DateTimeImmutable('-1 second', new \DateTimeZone('UTC')));
+            ->willReturn(new \DateTimeImmutable('2024-12-20 09:59:59', new \DateTimeZone('UTC')));
 
-        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false);
+        $clock = $this->createClock('2024-12-20 10:00:00');
+        $listener = new DeprecationHeaderListener($this->headerBuilder, $checker, false, null, $clock);
 
         $controller = new #[ApiDeprecated(since: '2024-06-01', sunset: '2030-01-01', brownout: 'progressive')] class {
             public function __invoke(): void {}
@@ -468,12 +468,29 @@ final class DeprecationHeaderListenerTest extends TestCase
 
         if ($inWindow) {
             $checker->method('getBrownoutWindowEnd')
-                ->willReturn(new \DateTimeImmutable('+10 minutes', new \DateTimeZone('UTC')));
+                ->willReturn(new \DateTimeImmutable('2024-12-20 10:10:00', new \DateTimeZone('UTC')));
         } else {
             $checker->method('getBrownoutWindowEnd')->willReturn(null);
         }
 
         return $checker;
+    }
+
+    private function createClock(string $datetime): ClockInterface
+    {
+        return new class($datetime) implements ClockInterface {
+            private \DateTimeImmutable $now;
+
+            public function __construct(string $datetime)
+            {
+                $this->now = new \DateTimeImmutable($datetime, new \DateTimeZone('UTC'));
+            }
+
+            public function now(): \DateTimeImmutable
+            {
+                return $this->now;
+            }
+        };
     }
 }
 
