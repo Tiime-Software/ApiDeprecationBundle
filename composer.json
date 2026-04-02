@@ -21,10 +21,12 @@
         "phpunit/phpunit": "^10.0|^11.0",
         "psr/clock": "^1.0",
         "symfony/clock": "^6.4|^7.0|^8.0",
-        "symfony/framework-bundle": "^6.4|^7.0|^8.0"
+        "symfony/framework-bundle": "^6.4|^7.0|^8.0",
+        "symfony/http-client": "^6.4|^7.0|^8.0"
     },
     "suggest": {
-        "nelmio/api-doc-bundle": "For automatic OpenAPI documentation of deprecated endpoints"
+        "nelmio/api-doc-bundle": "For automatic OpenAPI documentation of deprecated endpoints",
+        "symfony/http-client": "For automatic detection of deprecation headers in HTTP responses"
     },
     "autoload": {
         "psr-4": {
