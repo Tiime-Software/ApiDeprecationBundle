@@ -58,7 +58,7 @@ final class DeprecationDetectorClient implements HttpClientInterface
             $parts[] = \sprintf('Link: %s.', $link);
         }
 
-        trigger_deprecation('tiime/api-deprecation-bundle', '', implode(' ', $parts));
+        trigger_deprecation('', '', implode(' ', $parts));
     }
 
     /**
