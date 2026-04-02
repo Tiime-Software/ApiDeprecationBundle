@@ -8,6 +8,7 @@ use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
+use Tiime\ApiDeprecationBundle\Bridge\HttpClient\DeprecationDetectorClient;
 use Tiime\ApiDeprecationBundle\Bridge\NelmioApiDoc\DeprecationRouteDescriber;
 use Tiime\ApiDeprecationBundle\Brownout\BrownoutChecker;
 use Tiime\ApiDeprecationBundle\Brownout\Phase;
@@ -78,6 +79,14 @@ final class ApiDeprecationBundle extends AbstractBundle
                 ])
                 ->tag('kernel.event_subscriber')
         ;
+
+        if (class_exists(\Symfony\Component\HttpClient\AsyncDecoratorTrait::class) && $builder->has('http_client')) {
+            $container->services()
+                ->set('api_deprecation.http_client', DeprecationDetectorClient::class)
+                    ->decorate('http_client')
+                    ->args([service('.inner')])
+            ;
+        }
 
         if (class_exists(\Nelmio\ApiDocBundle\NelmioApiDocBundle::class)) {
             $container->services()
