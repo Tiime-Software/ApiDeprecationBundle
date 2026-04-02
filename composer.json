@@ -25,8 +25,7 @@
         "symfony/http-client": "^6.4|^7.0|^8.0"
     },
     "suggest": {
-        "nelmio/api-doc-bundle": "For automatic OpenAPI documentation of deprecated endpoints",
-        "symfony/http-client": "For automatic detection of deprecation headers in HTTP responses"
+        "nelmio/api-doc-bundle": "For automatic OpenAPI documentation of deprecated endpoints"
     },
     "autoload": {
         "psr-4": {
